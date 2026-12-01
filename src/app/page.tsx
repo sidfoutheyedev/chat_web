@@ -113,7 +113,7 @@ export default function HomePage() {
 
         {/* Subtitle */}
         <p className="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed mb-8">
-          Instant 1-click connections. Set your profile, choose Text, Voice Call, or Video Cam, and start talking to real people instantly.
+          Talk to strangers online with instant 1-click connections. Set your profile, choose Text, Voice Call, or Video Cam, and start chatting with real people worldwide.
         </p>
 
         {/* Main Clean Launchpad Box */}
