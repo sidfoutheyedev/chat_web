@@ -2,8 +2,56 @@ import type { MetadataRoute } from "next";
 
 const BASE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://talktostranger.online").replace(/\/+$/, "");
 
+const CITY_ROOM_IDS = [
+  "new-delhi",
+  "ghaziabad",
+  "pune",
+  "solapur",
+  "mumbai-cst",
+  "guwahati",
+  "raipur",
+  "bhubaneswar",
+  "ernakulam",
+  "new-jalpaiguri",
+  "asansol",
+  "kozhikode",
+  "gwalior",
+  "lucknow",
+  "mathura",
+  "tirupati",
+  "bengaluru",
+  "hyderabad",
+  "chennai",
+  "kolkata",
+  "jaipur",
+  "ahmedabad",
+  "patna",
+  "chandigarh",
+  "new-york",
+  "los-angeles",
+  "usa",
+  "london",
+  "toronto",
+  "sydney",
+  "dubai",
+  "singapore",
+  "berlin",
+  "paris",
+  "sao-paulo",
+  "manila",
+  "tokyo",
+  "seoul",
+];
+
 export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date();
+
+  const cityRoomEntries: MetadataRoute.Sitemap = CITY_ROOM_IDS.map((id) => ({
+    url: `${BASE_URL}/chatrooms/${id}`,
+    lastModified,
+    changeFrequency: "weekly",
+    priority: 0.75,
+  }));
 
   return [
     {
@@ -66,5 +114,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "monthly",
       priority: 0.5,
     },
+    ...cityRoomEntries,
   ];
 }

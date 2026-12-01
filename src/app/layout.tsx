@@ -20,12 +20,19 @@ export const metadata: Metadata = {
   description: "Connect anonymously with real strangers worldwide across instant random text, HD voice call, video cam, and topic chat rooms. 100% free, no sign-up required.",
   keywords: [
     "talk to strangers",
+    "talktostranger",
     "random chat",
+    "voice chat online with strangers",
     "voice chat strangers",
+    "stranger web cam",
     "video chat strangers",
     "anonymous chat online",
     "omegle alternative",
-    "free chat rooms"
+    "free omegle alternative no sign up",
+    "text only omegle alternative",
+    "free chat rooms",
+    "city chat rooms india",
+    "anonymous voice call"
   ],
   authors: [{ name: "TalkToStranger" }],
   alternates: {
@@ -62,16 +69,49 @@ export const metadata: Metadata = {
 
 const jsonLd = {
   "@context": "https://schema.org",
-  "@type": "WebSite",
-  name: "TalkToStranger",
-  url: SITE_URL,
-  description:
-    "Connect anonymously with real strangers worldwide across instant random text, HD voice call, video cam, and topic chat rooms.",
-  publisher: {
-    "@type": "Organization",
-    name: "TalkToStranger",
-    url: SITE_URL,
-  },
+  "@graph": [
+    {
+      "@type": "WebSite",
+      name: "TalkToStranger",
+      url: SITE_URL,
+      description:
+        "Connect anonymously with real strangers worldwide across instant random text, HD voice call, video cam, and topic chat rooms.",
+      publisher: {
+        "@type": "Organization",
+        name: "TalkToStranger",
+        url: SITE_URL,
+      },
+    },
+    {
+      "@type": "FAQPage",
+      mainEntity: [
+        {
+          "@type": "Question",
+          name: "Is TalkToStranger a free Omegle alternative with no sign-up?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Yes. TalkToStranger is 100% free and requires no registration, email, or phone number. You can start anonymous text chat, voice calls, or video cam in 1 click.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "Can I do voice chat online with strangers without showing my camera?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Yes. Choose Voice Call mode or use the in-chat Call button to talk via crystal-clear WebRTC audio without turning on your camera.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "How do City Chat Rooms and Topic Rooms work?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Open City Rooms to join live local rooms like New Delhi, Mumbai, Bengaluru, or Jaipur, or browse Topic Chat Rooms for gaming, anime, music, and casual talk.",
+          },
+        },
+      ],
+    },
+  ],
 };
 
 export default function RootLayout({

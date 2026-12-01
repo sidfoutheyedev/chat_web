@@ -45,6 +45,20 @@ const CITY_MAP: Record<string, { city: string; state: string }> = {
   "ahmedabad":      { city: "Ahmedabad",          state: "Ahmedabad · Gujarat" },
   "patna":          { city: "Patna Junction",     state: "Patna · Bihar" },
   "chandigarh":     { city: "Chandigarh",         state: "Chandigarh · Punjab" },
+  "new-york":       { city: "New York",           state: "New York · United States" },
+  "los-angeles":    { city: "Los Angeles",        state: "California · United States" },
+  "usa":            { city: "USA Lounge",         state: "United States · Global" },
+  "london":         { city: "London",             state: "London · United Kingdom" },
+  "toronto":        { city: "Toronto",            state: "Ontario · Canada" },
+  "sydney":         { city: "Sydney",             state: "NSW · Australia" },
+  "dubai":          { city: "Dubai",              state: "Dubai · UAE" },
+  "singapore":      { city: "Singapore",          state: "Singapore · Asia" },
+  "berlin":         { city: "Berlin",             state: "Berlin · Germany" },
+  "paris":          { city: "Paris",              state: "Paris · France" },
+  "sao-paulo":      { city: "São Paulo",          state: "São Paulo · Brazil" },
+  "manila":         { city: "Manila",             state: "Metro Manila · Philippines" },
+  "tokyo":          { city: "Tokyo",              state: "Tokyo · Japan" },
+  "seoul":          { city: "Seoul",              state: "Seoul · South Korea" },
 };
 
 const AVATAR_COLORS = [

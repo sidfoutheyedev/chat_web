@@ -456,6 +456,67 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* Popular City Rooms & FAQ (SEO & Quick Discovery) */}
+      <section className="w-full max-w-6xl mx-auto px-4 pb-16 space-y-12">
+        <div className="text-center space-y-4">
+          <h2 className="text-2xl sm:text-3xl font-bold text-white">
+            Popular <span className="text-neon-gradient">City Chat Rooms</span>
+          </h2>
+          <p className="text-slate-400 text-sm max-w-xl mx-auto">
+            Jump straight into live local voice and text rooms across major cities — no sign-up required.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            {[
+              { id: "new-delhi", label: "New Delhi" },
+              { id: "mumbai-cst", label: "Mumbai" },
+              { id: "bengaluru", label: "Bengaluru" },
+              { id: "hyderabad", label: "Hyderabad" },
+              { id: "pune", label: "Pune" },
+              { id: "jaipur", label: "Jaipur" },
+              { id: "lucknow", label: "Lucknow" },
+              { id: "kolkata", label: "Kolkata" },
+              { id: "chennai", label: "Chennai" },
+              { id: "chandigarh", label: "Chandigarh" },
+              { id: "new-york", label: "New York (USA)" },
+              { id: "london", label: "London (UK)" },
+              { id: "dubai", label: "Dubai (UAE)" },
+              { id: "toronto", label: "Toronto (Canada)" },
+              { id: "singapore", label: "Singapore" },
+              { id: "sydney", label: "Sydney (Australia)" },
+            ].map((city) => (
+              <Link
+                key={city.id}
+                href={`/chatrooms/${city.id}`}
+                className="px-3.5 py-1.5 rounded-full bg-white/[0.04] hover:bg-purple-500/20 border border-white/10 hover:border-purple-500/40 text-xs font-medium text-slate-300 hover:text-white transition"
+              >
+                {city.label} Chat Room
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-left">
+          <div className="glass-panel p-5 rounded-2xl border border-white/5 space-y-2">
+            <h3 className="text-sm font-bold text-white">Free Omegle Alternative, No Sign-Up</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Start random text chat, HD voice calls, or stranger web cam sessions in 1 click without creating an account or sharing personal info.
+            </p>
+          </div>
+          <div className="glass-panel p-5 rounded-2xl border border-white/5 space-y-2">
+            <h3 className="text-sm font-bold text-white">Voice Chat Online with Strangers</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Prefer talking without video? Switch to Voice Call mode or tap Call inside any text chat for private peer-to-peer audio.
+            </p>
+          </div>
+          <div className="glass-panel p-5 rounded-2xl border border-white/5 space-y-2">
+            <h3 className="text-sm font-bold text-white">Installable on Android &amp; iOS</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Use TalkToStranger directly in your browser or tap Install in the top bar to add it to your phone home screen like a native app.
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* AdSense Compliant Banner Slot */}
       <div className="w-full max-w-4xl mx-auto px-4 pb-12">
         <div className="w-full py-4 px-6 rounded-xl border border-dashed border-white/10 bg-white/[0.01] text-center text-xs text-slate-500">

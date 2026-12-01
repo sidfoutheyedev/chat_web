@@ -57,6 +57,21 @@ const CITIES: Omit<CityRoom, "users" | "onlineCount" | "talkingUser">[] = [
   { id: "ahmedabad",      city: "Ahmedabad",          state: "Ahmedabad · Gujarat",          maxCount: 10 },
   { id: "patna",          city: "Patna Junction",     state: "Patna · Bihar",                maxCount: 10 },
   { id: "chandigarh",     city: "Chandigarh",         state: "Chandigarh · Punjab",          maxCount: 10 },
+  // High-traffic International Cities & Country Rooms
+  { id: "new-york",       city: "New York",           state: "New York · United States",     maxCount: 10, highlighted: true },
+  { id: "los-angeles",    city: "Los Angeles",        state: "California · United States",   maxCount: 10 },
+  { id: "usa",            city: "USA Lounge",         state: "United States · Global",       maxCount: 10 },
+  { id: "london",         city: "London",             state: "London · United Kingdom",      maxCount: 10, highlighted: true },
+  { id: "toronto",        city: "Toronto",            state: "Ontario · Canada",             maxCount: 10 },
+  { id: "sydney",         city: "Sydney",             state: "NSW · Australia",              maxCount: 10 },
+  { id: "dubai",          city: "Dubai",              state: "Dubai · UAE",                  maxCount: 10, highlighted: true },
+  { id: "singapore",      city: "Singapore",          state: "Singapore · Asia",             maxCount: 10 },
+  { id: "berlin",         city: "Berlin",             state: "Berlin · Germany",             maxCount: 10 },
+  { id: "paris",          city: "Paris",              state: "Paris · France",               maxCount: 10 },
+  { id: "sao-paulo",      city: "São Paulo",          state: "São Paulo · Brazil",           maxCount: 10 },
+  { id: "manila",         city: "Manila",             state: "Metro Manila · Philippines",   maxCount: 10 },
+  { id: "tokyo",          city: "Tokyo",              state: "Tokyo · Japan",                maxCount: 10 },
+  { id: "seoul",          city: "Seoul",              state: "Seoul · South Korea",          maxCount: 10 },
 ];
 
 function generateRooms(): CityRoom[] {
