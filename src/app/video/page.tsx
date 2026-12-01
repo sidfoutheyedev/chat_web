@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   Camera,
@@ -10,6 +10,7 @@ import {
   RotateCw,
   PhoneOff,
   Flag,
+  Volume2,
 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { useChatSocket, UserProfile } from "@/hooks/useChatSocket";
@@ -17,6 +18,7 @@ import { useChatSocket, UserProfile } from "@/hooks/useChatSocket";
 export default function VideoPage() {
   const [hasCamPermission, setHasCamPermission] = useState(false);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [isRemoteMutedByPolicy, setIsRemoteMutedByPolicy] = useState(false);
   const [isCamOff, setIsCamOff] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [autoNext, setAutoNext] = useState(true);
@@ -33,6 +35,8 @@ export default function VideoPage() {
   const remoteStreamRef = useRef<MediaStream | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const pendingSignalsRef = useRef<any[]>([]);
+  const sendSignalRef = useRef<(data: any) => void>(() => {});
 
   // Load user profile from localStorage
   useEffect(() => {
@@ -90,6 +94,35 @@ export default function VideoPage() {
     }
   };
 
+  const handleIncomingSignal = useCallback(async (data: any) => {
+    const pc = pcRef.current;
+    if (!pc) {
+      // Buffer signals that arrive while PeerConnection is still initializing
+      pendingSignalsRef.current.push(data);
+      return;
+    }
+
+    try {
+      if (data.sdp) {
+        await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+        await flushPendingCandidates(pc);
+        if (data.sdp.type === "offer") {
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          sendSignalRef.current({ sdp: answer });
+        }
+      } else if (data.candidate) {
+        if (pc.remoteDescription && pc.remoteDescription.type) {
+          await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+        } else {
+          pendingCandidatesRef.current.push(data.candidate);
+        }
+      }
+    } catch (err) {
+      console.warn("Video WebRTC signal error:", err);
+    }
+  }, []);
+
   // WebRTC socket connection
   const {
     status: socketStatus,
@@ -102,37 +135,10 @@ export default function VideoPage() {
     profile: myProfile,
     autoConnect: true,
     autoNext,
-    onSignal: async (data) => {
-      try {
-        const pc = pcRef.current;
-        if (!pc) return;
-        if (data.sdp) {
-          // Ensure local media tracks are attached before answering
-          if (!streamRef.current && streamPromiseRef.current) {
-            const s = await streamPromiseRef.current;
-            if (s && pc.getSenders().length === 0) {
-              s.getTracks().forEach((track) => pc.addTrack(track, s));
-            }
-          }
-          await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
-          await flushPendingCandidates(pc);
-          if (data.sdp.type === "offer") {
-            const answer = await pc.createAnswer();
-            await pc.setLocalDescription(answer);
-            sendSignal({ sdp: answer });
-          }
-        } else if (data.candidate) {
-          if (pc.remoteDescription && pc.remoteDescription.type) {
-            await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
-          } else {
-            pendingCandidatesRef.current.push(data.candidate);
-          }
-        }
-      } catch (err) {
-        console.warn("Video WebRTC signal error:", err);
-      }
-    },
+    onSignal: handleIncomingSignal,
   });
+
+  sendSignalRef.current = sendSignal;
 
   const status = socketStatus === "searching" ? "searching" : socketStatus === "connected" ? "connected" : "ended";
 
@@ -173,7 +179,9 @@ export default function VideoPage() {
     async function setupPeer() {
       if (socketStatus !== "connected") {
         setHasRemoteVideo(false);
+        setIsRemoteMutedByPolicy(false);
         pendingCandidatesRef.current = [];
+        pendingSignalsRef.current = [];
         if (pcRef.current) {
           pcRef.current.close();
           pcRef.current = null;
@@ -188,7 +196,7 @@ export default function VideoPage() {
       confetti({ particleCount: 30, spread: 60 });
 
       try {
-        // Wait for local camera/mic stream before creating offer so tracks are always included
+        // Wait for local camera/mic stream before creating PeerConnection
         if (!streamRef.current && streamPromiseRef.current) {
           await streamPromiseRef.current;
         }
@@ -208,11 +216,15 @@ export default function VideoPage() {
 
         if (streamRef.current) {
           streamRef.current.getTracks().forEach((track) => pc.addTrack(track, streamRef.current!));
+        } else {
+          // Ensure SDP still negotiates recvonly media even if local cam wasn't granted
+          pc.addTransceiver("video", { direction: "recvonly" });
+          pc.addTransceiver("audio", { direction: "recvonly" });
         }
 
         pc.onicecandidate = (e) => {
           if (e.candidate) {
-            sendSignal({ candidate: e.candidate });
+            sendSignalRef.current({ candidate: e.candidate });
           }
         };
 
@@ -228,19 +240,34 @@ export default function VideoPage() {
             remoteStreamRef.current = remoteStream;
           }
 
-          if (remoteVideoRef.current) {
-            remoteVideoRef.current.srcObject = remoteStream;
-            remoteVideoRef.current.play().catch(() => {});
+          const videoEl = remoteVideoRef.current;
+          if (videoEl) {
+            videoEl.srcObject = remoteStream;
+            videoEl.play().catch(() => {
+              // If mobile autoplay blocks unmuted video, mute so video plays immediately
+              videoEl.muted = true;
+              setIsRemoteMutedByPolicy(true);
+              videoEl.play().catch(() => {});
+            });
           }
           if (e.track.kind === "video") {
             setHasRemoteVideo(true);
           }
         };
 
+        // Drain any signals that arrived while getUserMedia was resolving
+        if (pendingSignalsRef.current.length > 0) {
+          const queued = [...pendingSignalsRef.current];
+          pendingSignalsRef.current = [];
+          for (const sig of queued) {
+            await handleIncomingSignal(sig);
+          }
+        }
+
         if (isInitiator) {
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
-          sendSignal({ sdp: offer });
+          sendSignalRef.current({ sdp: offer });
         }
       } catch (err) {
         console.warn("WebRTC setup error:", err);
@@ -252,13 +279,23 @@ export default function VideoPage() {
     return () => {
       cancelled = true;
       setHasRemoteVideo(false);
+      setIsRemoteMutedByPolicy(false);
       pendingCandidatesRef.current = [];
+      pendingSignalsRef.current = [];
       if (pcRef.current) {
         pcRef.current.close();
         pcRef.current = null;
       }
     };
-  }, [socketStatus, isInitiator, sendSignal]);
+  }, [socketStatus, isInitiator, handleIncomingSignal]);
+
+  const unmuteRemoteByTap = () => {
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.muted = false;
+      remoteVideoRef.current.play().catch(() => {});
+      setIsRemoteMutedByPolicy(false);
+    }
+  };
 
   const toggleCam = () => {
     if (!streamRef.current) return;
@@ -316,6 +353,17 @@ export default function VideoPage() {
             </div>
           )}
 
+          {status === "connected" && isRemoteMutedByPolicy && (
+            <button
+              type="button"
+              onClick={unmuteRemoteByTap}
+              className="absolute bottom-4 left-4 z-20 px-3 py-1.5 rounded-full bg-cyan-600/90 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg cursor-pointer"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>Tap for Sound</span>
+            </button>
+          )}
+
           <div className="absolute top-3 left-3 z-20 px-3 py-1.5 rounded-full bg-black/70 backdrop-blur-md text-xs font-semibold text-white border border-white/10 flex items-center gap-1.5 max-w-[calc(100%-24px)]">
             <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse-dot shrink-0" />
             <span className="shrink-0">Stranger:</span>
@@ -330,7 +378,7 @@ export default function VideoPage() {
         </div>
 
         {/* My Video Preview: Floating PiP on mobile, full right card on desktop */}
-        <div className="absolute bottom-4 right-4 z-20 w-28 h-40 sm:w-32 sm:h-44 md:static md:w-full md:h-full md:min-h-0 rounded-2xl bg-[#0f0f18] border-2 md:border border-purple-500/50 md:border-white/10 shadow-2xl md:shadow-none overflow-hidden flex items-center justify-center">
+        <div className="absolute bottom-4 right-4 z-20 w-28 h-40 sm:w-32 sm:h-44 md:relative md:bottom-auto md:right-auto md:w-full md:h-full md:min-h-0 rounded-2xl bg-[#0f0f18] border-2 md:border border-purple-500/50 md:border-white/10 shadow-2xl md:shadow-none overflow-hidden flex items-center justify-center">
           <video
             ref={myVideoRef}
             autoPlay
