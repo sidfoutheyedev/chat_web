@@ -2,24 +2,21 @@
 
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { 
-  Camera, 
-  CameraOff, 
-  Mic, 
-  MicOff, 
-  RotateCw, 
-  PhoneOff, 
-  Flag, 
-  Ban, 
-  MessageSquare,
-  ShieldCheck,
-  Sparkles
+import {
+  Camera,
+  CameraOff,
+  Mic,
+  MicOff,
+  RotateCw,
+  PhoneOff,
+  Flag,
 } from "lucide-react";
 import confetti from "canvas-confetti";
 import { useChatSocket, UserProfile } from "@/hooks/useChatSocket";
 
 export default function VideoPage() {
   const [hasCamPermission, setHasCamPermission] = useState(false);
+  const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [isCamOff, setIsCamOff] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [autoNext, setAutoNext] = useState(true);
@@ -32,7 +29,10 @@ export default function VideoPage() {
   const myVideoRef = useRef<HTMLVideoElement>(null);
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const streamPromiseRef = useRef<Promise<MediaStream | null> | null>(null);
+  const remoteStreamRef = useRef<MediaStream | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
+  const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
 
   // Load user profile from localStorage
   useEffect(() => {
@@ -46,6 +46,50 @@ export default function VideoPage() {
     }
   }, []);
 
+  // Lock outer document scroll on /video so mobile UI never clips or scrolls
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyHeight = body.style.height;
+    const prevBodyMinHeight = body.style.minHeight;
+
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    body.style.minHeight = "0px";
+
+    const syncHeight = () => {
+      const vv = window.visualViewport;
+      const h = vv ? vv.height : window.innerHeight;
+      body.style.height = `${Math.round(h)}px`;
+    };
+    syncHeight();
+    window.visualViewport?.addEventListener("resize", syncHeight);
+    window.addEventListener("resize", syncHeight);
+
+    return () => {
+      window.visualViewport?.removeEventListener("resize", syncHeight);
+      window.removeEventListener("resize", syncHeight);
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      body.style.height = prevBodyHeight;
+      body.style.minHeight = prevBodyMinHeight;
+    };
+  }, []);
+
+  const flushPendingCandidates = async (pc: RTCPeerConnection) => {
+    const queue = pendingCandidatesRef.current;
+    pendingCandidatesRef.current = [];
+    for (const candidate of queue) {
+      try {
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (err) {
+        console.warn("Failed queued ICE candidate:", err);
+      }
+    }
+  };
+
   // WebRTC socket connection
   const {
     status: socketStatus,
@@ -53,7 +97,6 @@ export default function VideoPage() {
     isInitiator,
     sendSignal,
     nextStranger,
-    disconnect
   } = useChatSocket({
     mode: "video",
     profile: myProfile,
@@ -61,41 +104,60 @@ export default function VideoPage() {
     autoNext,
     onSignal: async (data) => {
       try {
-        if (!pcRef.current) return;
+        const pc = pcRef.current;
+        if (!pc) return;
         if (data.sdp) {
-          await pcRef.current.setRemoteDescription(new RTCSessionDescription(data.sdp));
+          // Ensure local media tracks are attached before answering
+          if (!streamRef.current && streamPromiseRef.current) {
+            const s = await streamPromiseRef.current;
+            if (s && pc.getSenders().length === 0) {
+              s.getTracks().forEach((track) => pc.addTrack(track, s));
+            }
+          }
+          await pc.setRemoteDescription(new RTCSessionDescription(data.sdp));
+          await flushPendingCandidates(pc);
           if (data.sdp.type === "offer") {
-            const answer = await pcRef.current.createAnswer();
-            await pcRef.current.setLocalDescription(answer);
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
             sendSignal({ sdp: answer });
           }
         } else if (data.candidate) {
-          await pcRef.current.addIceCandidate(new RTCIceCandidate(data.candidate));
+          if (pc.remoteDescription && pc.remoteDescription.type) {
+            await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+          } else {
+            pendingCandidatesRef.current.push(data.candidate);
+          }
         }
       } catch (err) {
         console.warn("Video WebRTC signal error:", err);
       }
-    }
+    },
   });
 
   const status = socketStatus === "searching" ? "searching" : socketStatus === "connected" ? "connected" : "ended";
 
   // Request camera access on mount
   useEffect(() => {
-    async function startCam() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    const promise = navigator.mediaDevices
+      .getUserMedia({
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: true,
+      })
+      .then((stream) => {
         streamRef.current = stream;
         if (myVideoRef.current) {
           myVideoRef.current.srcObject = stream;
+          myVideoRef.current.play().catch(() => {});
         }
         setHasCamPermission(true);
-      } catch (err) {
+        return stream;
+      })
+      .catch((err) => {
         console.warn("Camera permission not granted:", err);
-      }
-    }
+        return null;
+      });
 
-    startCam();
+    streamPromiseRef.current = promise;
 
     return () => {
       if (streamRef.current) {
@@ -106,8 +168,12 @@ export default function VideoPage() {
 
   // When matched, establish PeerConnection
   useEffect(() => {
+    let cancelled = false;
+
     async function setupPeer() {
       if (socketStatus !== "connected") {
+        setHasRemoteVideo(false);
+        pendingCandidatesRef.current = [];
         if (pcRef.current) {
           pcRef.current.close();
           pcRef.current = null;
@@ -115,22 +181,33 @@ export default function VideoPage() {
         if (remoteVideoRef.current) {
           remoteVideoRef.current.srcObject = null;
         }
+        remoteStreamRef.current = null;
         return;
       }
 
       confetti({ particleCount: 30, spread: 60 });
 
       try {
+        // Wait for local camera/mic stream before creating offer so tracks are always included
+        if (!streamRef.current && streamPromiseRef.current) {
+          await streamPromiseRef.current;
+        }
+        if (cancelled) return;
+
         const pc = new RTCPeerConnection({
+          iceCandidatePoolSize: 4,
           iceServers: [
             { urls: "stun:stun.l.google.com:19302" },
-            { urls: "stun:stun1.l.google.com:19302" }
-          ]
+            { urls: "stun:stun1.l.google.com:19302" },
+            { urls: "stun:stun2.l.google.com:19302" },
+            { urls: "stun:stun3.l.google.com:19302" },
+          ],
         });
         pcRef.current = pc;
+        pendingCandidatesRef.current = [];
 
         if (streamRef.current) {
-          streamRef.current.getTracks().forEach(track => pc.addTrack(track, streamRef.current!));
+          streamRef.current.getTracks().forEach((track) => pc.addTrack(track, streamRef.current!));
         }
 
         pc.onicecandidate = (e) => {
@@ -140,8 +217,23 @@ export default function VideoPage() {
         };
 
         pc.ontrack = (e) => {
-          if (remoteVideoRef.current && e.streams[0]) {
-            remoteVideoRef.current.srcObject = e.streams[0];
+          let remoteStream = e.streams?.[0];
+          if (!remoteStream) {
+            if (!remoteStreamRef.current) {
+              remoteStreamRef.current = new MediaStream();
+            }
+            remoteStreamRef.current.addTrack(e.track);
+            remoteStream = remoteStreamRef.current;
+          } else {
+            remoteStreamRef.current = remoteStream;
+          }
+
+          if (remoteVideoRef.current) {
+            remoteVideoRef.current.srcObject = remoteStream;
+            remoteVideoRef.current.play().catch(() => {});
+          }
+          if (e.track.kind === "video") {
+            setHasRemoteVideo(true);
           }
         };
 
@@ -158,6 +250,9 @@ export default function VideoPage() {
     setupPeer();
 
     return () => {
+      cancelled = true;
+      setHasRemoteVideo(false);
+      pendingCandidatesRef.current = [];
       if (pcRef.current) {
         pcRef.current.close();
         pcRef.current = null;
@@ -188,24 +283,24 @@ export default function VideoPage() {
   };
 
   return (
-    <div className="w-full flex flex-col h-[calc(100dvh-104px)] min-h-[540px] shrink-0 overflow-hidden bg-[#07070b]">
-      
-      {/* Video Screens Split */}
-      <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 md:grid-cols-2 gap-3 p-3 sm:p-4">
-        
+    <div className="w-full flex-1 min-h-0 flex flex-col overflow-hidden bg-[#07070b]">
+      {/* Video Screens: Full-screen + PiP on mobile, 50/50 split on desktop */}
+      <div className="relative flex-1 min-h-0 overflow-hidden md:grid md:grid-cols-2 md:gap-3 p-2.5 sm:p-4">
         {/* Stranger's Video Frame */}
-        <div className="relative h-full min-h-0 w-full rounded-2xl bg-[#0f0f18] border border-white/5 overflow-hidden flex items-center justify-center">
-          
-          {/* Real WebRTC Remote Video Stream */}
+        <div className="relative h-full min-h-0 w-full rounded-2xl bg-[#0f0f18] border border-white/10 overflow-hidden flex items-center justify-center">
+          {/* Keep <video> mounted (opacity-0 when idle) so mobile decoder binds immediately */}
           <video
             ref={remoteVideoRef}
             autoPlay
             playsInline
-            className={`absolute inset-0 w-full h-full object-cover ${status === "connected" ? "block" : "hidden"}`}
+            onLoadedData={() => setHasRemoteVideo(true)}
+            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 ${
+              status === "connected" && hasRemoteVideo ? "opacity-100" : "opacity-0"
+            }`}
           />
 
           {status !== "connected" && (
-            <div className="text-center space-y-3 p-6">
+            <div className="text-center space-y-3 p-6 z-10">
               <div className="w-16 h-16 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-2xl animate-pulse">
                 🔍
               </div>
@@ -214,11 +309,18 @@ export default function VideoPage() {
             </div>
           )}
 
-          <div className="absolute top-4 left-4 px-3 py-1.5 rounded-full bg-black/70 backdrop-blur-md text-xs font-semibold text-white border border-white/10 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse-dot" />
-            <span>Stranger:</span>
+          {status === "connected" && !hasRemoteVideo && (
+            <div className="text-center space-y-2 p-6 z-10">
+              <div className="w-10 h-10 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin mx-auto" />
+              <p className="text-xs font-semibold text-cyan-300">Connecting partner video...</p>
+            </div>
+          )}
+
+          <div className="absolute top-3 left-3 z-20 px-3 py-1.5 rounded-full bg-black/70 backdrop-blur-md text-xs font-semibold text-white border border-white/10 flex items-center gap-1.5 max-w-[calc(100%-24px)]">
+            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse-dot shrink-0" />
+            <span className="shrink-0">Stranger:</span>
             {strangerProfile ? (
-              <span className="text-cyan-300 font-bold">
+              <span className="text-cyan-300 font-bold truncate">
                 {strangerProfile.name} ({strangerProfile.age} · {strangerProfile.gender === "female" ? "♀" : strangerProfile.gender === "male" ? "♂" : "⚧"})
               </span>
             ) : (
@@ -227,8 +329,8 @@ export default function VideoPage() {
           </div>
         </div>
 
-        {/* My Video Preview */}
-        <div className="relative h-full min-h-0 w-full rounded-2xl bg-[#0f0f18] border border-white/5 overflow-hidden flex items-center justify-center">
+        {/* My Video Preview: Floating PiP on mobile, full right card on desktop */}
+        <div className="absolute bottom-4 right-4 z-20 w-28 h-40 sm:w-32 sm:h-44 md:static md:w-full md:h-full md:min-h-0 rounded-2xl bg-[#0f0f18] border-2 md:border border-purple-500/50 md:border-white/10 shadow-2xl md:shadow-none overflow-hidden flex items-center justify-center">
           <video
             ref={myVideoRef}
             autoPlay
@@ -238,34 +340,32 @@ export default function VideoPage() {
           />
 
           {(!hasCamPermission || isCamOff) && (
-            <div className="text-center space-y-2 p-6">
-              <div className="w-14 h-14 rounded-full bg-white/5 flex items-center justify-center mx-auto text-xl text-slate-400">
-                <CameraOff className="w-6 h-6" />
+            <div className="text-center space-y-1.5 p-2 md:p-6">
+              <div className="w-9 h-9 md:w-14 md:h-14 rounded-full bg-white/5 flex items-center justify-center mx-auto text-slate-400">
+                <CameraOff className="w-4 h-4 md:w-6 md:h-6" />
               </div>
-              <p className="text-sm font-semibold text-slate-300">
-                {isCamOff ? "Your camera is turned off" : "Camera access not granted or standby"}
+              <p className="text-[10px] md:text-sm font-semibold text-slate-300">
+                {isCamOff ? "Cam off" : "No cam"}
               </p>
             </div>
           )}
 
-          <div className="absolute top-4 left-4 px-3 py-1.5 rounded-full bg-black/70 backdrop-blur-md text-xs font-semibold text-white border border-white/10 flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-purple-400" />
-            <span>You:</span>
-            <span className="text-purple-300 font-bold">
-              {myProfile.name || "Anonymous"} ({myProfile.age} · {myProfile.gender === "female" ? "♀" : myProfile.gender === "male" ? "♂" : "⚧"})
+          <div className="absolute top-2 left-2 md:top-3 md:left-3 px-2 md:px-3 py-0.5 md:py-1.5 rounded-full bg-black/70 backdrop-blur-md text-[10px] md:text-xs font-semibold text-white border border-white/10 flex items-center gap-1">
+            <span className="w-1.5 h-1.5 md:w-2 md:h-2 rounded-full bg-purple-400 shrink-0" />
+            <span>You</span>
+            <span className="hidden md:inline text-purple-300 font-bold">
+              : {myProfile.name || "Anonymous"} ({myProfile.age} · {myProfile.gender === "female" ? "♀" : myProfile.gender === "male" ? "♂" : "⚧"})
             </span>
           </div>
         </div>
-
       </div>
 
       {/* Floating Controls Dock */}
-      <div className="h-20 bg-[#0d0d16] border-t border-white/5 px-4 flex items-center justify-center gap-4 shrink-0">
-        
+      <div className="h-18 sm:h-20 bg-[#0d0d16] border-t border-white/5 px-3 sm:px-4 flex items-center justify-center gap-2.5 sm:gap-4 shrink-0">
         {/* Toggle Cam */}
         <button
           onClick={toggleCam}
-          className={`p-3.5 rounded-full transition cursor-pointer ${
+          className={`p-3 sm:p-3.5 rounded-full transition cursor-pointer shrink-0 ${
             isCamOff
               ? "bg-rose-500/20 text-rose-400 border border-rose-500/30"
               : "bg-white/5 hover:bg-white/10 text-white"
@@ -278,7 +378,7 @@ export default function VideoPage() {
         {/* Toggle Mic */}
         <button
           onClick={toggleMic}
-          className={`p-3.5 rounded-full transition cursor-pointer ${
+          className={`p-3 sm:p-3.5 rounded-full transition cursor-pointer shrink-0 ${
             isMuted
               ? "bg-rose-500/20 text-rose-400 border border-rose-500/30"
               : "bg-white/5 hover:bg-white/10 text-white"
@@ -291,16 +391,16 @@ export default function VideoPage() {
         {/* Next Stranger */}
         <button
           onClick={handleNext}
-          className="px-6 py-3.5 rounded-full font-bold text-sm text-white bg-gradient-to-r from-purple-600 to-cyan-500 hover:opacity-95 glow-btn transition flex items-center gap-2 cursor-pointer"
+          className="px-4 sm:px-6 py-3 sm:py-3.5 rounded-full font-bold text-xs sm:text-sm text-white bg-gradient-to-r from-purple-600 to-cyan-500 hover:opacity-95 glow-btn transition flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0"
         >
-          <RotateCw className="w-4 h-4" />
+          <RotateCw className="w-4 h-4 shrink-0" />
           <span>Next Stranger</span>
         </button>
 
         {/* End */}
         <Link
           href="/"
-          className="p-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/30 transition cursor-pointer"
+          className="p-3 sm:p-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/30 transition cursor-pointer shrink-0"
           title="End Video Chat"
         >
           <PhoneOff className="w-5 h-5" />
@@ -309,14 +409,14 @@ export default function VideoPage() {
         {/* Report */}
         <button
           onClick={() => alert("User reported to moderation.")}
-          className="p-3.5 rounded-full bg-white/5 hover:bg-white/10 text-slate-400 hover:text-yellow-400 transition"
+          className="p-3 sm:p-3.5 rounded-full bg-white/5 hover:bg-white/10 text-slate-400 hover:text-yellow-400 transition shrink-0"
           title="Report User"
         >
           <Flag className="w-4 h-4" />
         </button>
 
         {/* Auto-Next on Disconnect Toggle */}
-        <label className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-full bg-white/[0.03] border border-white/10 cursor-pointer select-none">
+        <label className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-full bg-white/[0.03] border border-white/10 cursor-pointer select-none shrink-0">
           <span className="text-xs text-slate-300 font-medium">Auto-Next</span>
           <button
             type="button"
@@ -334,9 +434,7 @@ export default function VideoPage() {
             />
           </button>
         </label>
-
       </div>
-
     </div>
   );
 }

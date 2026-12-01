@@ -6,7 +6,7 @@ import { MessageSquare, ShieldCheck, Lock, Heart } from "lucide-react";
 
 export function Footer() {
   const pathname = usePathname();
-  if (pathname === "/chat") return null;
+  if (pathname === "/chat" || pathname === "/video") return null;
 
   return (
     <footer className="w-full bg-[#07070b] border-t border-white/5 pt-16 pb-12 mt-auto">

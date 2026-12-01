@@ -11,6 +11,7 @@ const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://talktostranger.on
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
   themeColor: "#09090f",
 };
 
